@@ -118,6 +118,12 @@ const userSchema = new mongoose.Schema({
       ref: "EntryPoint",
     },
   ],
+  // Volunteers only: added to every NEW event automatically, at the same kind of
+  // counter they work at now (see utils/autoAssignVolunteers.js).
+  autoAssignNewEvents: {
+    type: Boolean,
+    default: false,
+  },
   assignedVenues: [
     {
       type: Number,  // index into Event.venue array

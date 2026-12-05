@@ -15,6 +15,7 @@ exports.createVolunteer = async (req, res) => {
       assignedEventIds,
       assignedEntryPointIds,
       assignedVenues, // FIX: now persisted (was ignored before, field added to User schema)
+      autoAssignNewEvents,
     } = req.body;
 
     // Check if email exists (if provided)
@@ -77,6 +78,7 @@ exports.createVolunteer = async (req, res) => {
       assignedEvents: assignedEventIds || [],
       assignedEntryPoints: finalEpIds,
       assignedVenues: assignedVenues || [],
+      autoAssignNewEvents: autoAssignNewEvents === true,
     });
 
     res.status(201).json({
@@ -195,6 +197,7 @@ exports.updateVolunteer = async (req, res) => {
       assignedEntryPointIds,
       assignedVenues,
       isActive,
+      autoAssignNewEvents,
     } = req.body;
 
     const updateData = {};
@@ -202,6 +205,7 @@ exports.updateVolunteer = async (req, res) => {
     if (email) updateData.email = email;
     if (phone) updateData.phone = phone;
     if (typeof isActive === "boolean") updateData.isActive = isActive;
+    if (typeof autoAssignNewEvents === "boolean") updateData.autoAssignNewEvents = autoAssignNewEvents;
     if (assignedEventIds) updateData.assignedEvents = assignedEventIds;
 
     if (assignedEntryPointIds) {
@@ -274,6 +278,7 @@ exports.updateVolunteer = async (req, res) => {
     if (typeof updateData.isActive === "boolean") volunteer.isActive = updateData.isActive;
     if (Array.isArray(updateData.assignedEvents)) volunteer.assignedEvents = updateData.assignedEvents;
     if (Array.isArray(updateData.assignedEntryPoints)) volunteer.assignedEntryPoints = updateData.assignedEntryPoints;
+    if (typeof updateData.autoAssignNewEvents === "boolean") volunteer.autoAssignNewEvents = updateData.autoAssignNewEvents;
     if (Array.isArray(updateData.assignedVenues)) volunteer.assignedVenues = updateData.assignedVenues;
     if (passwordChanged) volunteer.password = updateData.password;
 

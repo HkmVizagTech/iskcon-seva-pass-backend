@@ -16,6 +16,7 @@ const { JHULAN, isJhulan, PRASADAM_COUPON } = require("../utils/entryPointTypes"
 const { escapeRegex } = require("../utils/regex");
 const { HOLDER_READ_ROLES } = require("../utils/roles");
 const vccService = require("../services/vccService");
+const { autoAssignVolunteers } = require("../utils/autoAssignVolunteers");
 
 // Fields a client may set when creating an event (createdBy and _id are server-controlled).
 const CREATE_ALLOWED = [
@@ -113,6 +114,10 @@ exports.createEvent = async (req, res) => {
       { eventId: event._id, name: "Prasadam Coupon", catCode: "PR", entryPoints: prasadamEpIds, color: "#16A34A", icon: "🍛", isDefault: true, isActive: true },
     ]);
 
+    // Standing scanner volunteers (autoAssignNewEvents) join this event now,
+    // at the kind of counter they already work at.
+    const autoAssigned = await autoAssignVolunteers(event, entryPoints);
+
     // VCC: create the same event there when the form asked for volunteers.
     // A VCC failure never fails the QR event — it is recorded on vccSync and
     // can be retried from the dashboard (POST /api/events/:id/vcc-sync).
@@ -128,6 +133,7 @@ exports.createEvent = async (req, res) => {
       success: true,
       event,
       vccSync,
+      autoAssignedVolunteers: autoAssigned,
       message: "Event created with default entry points and holder types",
     });
   } catch (error) {
