@@ -146,7 +146,9 @@ function blockedByHolderScope(req, res, holder) {
 // sponsor/donor was registered under). Returns undefined if not resolvable
 // so the push falls back to the sponsor's own number.
 async function resolvePreacherPhone(preacherId) {
-  if (!preacherId) return undefined;
+  // No preacher chosen: the app still needs a devotee to file the pass under, so the standing fallback
+  // devotee is used (the pass must always reach the app, whoever issued it).
+  if (!preacherId) return thirdPartyService.fallbackDevoteePhone();
   try {
     const preacherUser = await User.findById(preacherId).select("phone").lean();
     return preacherUser?.phone || undefined;
@@ -1438,6 +1440,11 @@ exports.createHolder = async (req, res) => {
           }
         } else if (catCodeUpper === "VL") {
           result = await thirdPartyService.pushStoreQrCode({ holder, event, qrPass });
+        } else if (catCodeUpper === "PR") {
+          // A Prasadam coupon issued here is also saved in the app as the person's coupon (same QR), so it
+          // shows under Prasadam Coupons after they log in, even if their number is not in the app yet.
+          await thirdPartyService.pushHolder({ holder, qrPass, qrImageBase64: qrImage, event });
+          result = await thirdPartyService.pushPrasadamCoupon({ holder, event, qrPass });
         } else {
           result = await thirdPartyService.pushHolder({
             holder, qrPass, qrImageBase64: qrImage, event,
@@ -2156,6 +2163,11 @@ async function processSingleRecord(
           }
         } else if (catCodeUpper === "VL") {
           result = await thirdPartyService.pushStoreQrCode({ holder, event, qrPass });
+        } else if (catCodeUpper === "PR") {
+          // A Prasadam coupon issued here is also saved in the app as the person's coupon (same QR), so it
+          // shows under Prasadam Coupons after they log in, even if their number is not in the app yet.
+          await thirdPartyService.pushHolder({ holder, qrPass, qrImageBase64: qrImage, event });
+          result = await thirdPartyService.pushPrasadamCoupon({ holder, event, qrPass });
         } else {
           result = await thirdPartyService.pushHolder({
             holder, qrPass, qrImageBase64: qrImage, event,
@@ -2457,6 +2469,10 @@ exports.retryCommunitySync = async (req, res) => {
         color: { dark: "#000000", light: "#FFFFFF" },
       });
       result = await thirdPartyService.pushHolder({ holder, qrPass, qrImageBase64: qrImage, event });
+      if (catCodeUpper === "PR") {
+        const couponResult = await thirdPartyService.pushPrasadamCoupon({ holder, event, qrPass });
+        if (couponResult.success || !result.success) result = couponResult;
+      }
     }
 
     // Top-level success reflects the PRIMARY push (seva-sponsor / store-qr-code

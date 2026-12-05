@@ -207,11 +207,23 @@ class ThirdPartyService {
       // single clean attempt so failures surface their real, undistorted
       // error instead of masking it behind a doomed second request that
       // just burns their rate limit.
-      const response = await this._axiosPostThrottled(
+      const postSponsor = (b) => this._axiosPostThrottled(
         `${this.baseUrl}/api/v1/user/festivals/seva-sponsor`,
-        body,
+        b,
         { headers: { "Content-Type": "application/json", ...COMMON_HEADERS }, timeout: 15000 },
       );
+      let response;
+      try {
+        response = await postSponsor(body);
+      } catch (err) {
+        // The app refuses a preacher who is not a registered devotee there. The pass must still reach the
+        // person, so it is filed under the fallback devotee instead.
+        const refused = err.response?.status === 422 && /temple devotee/i.test(JSON.stringify(err.response?.data || ""));
+        const fb = refused ? await this.fallbackDevoteePhone() : undefined;
+        const fb10 = fb ? String(fb).replace(/^91/, "").slice(-10) : "";
+        if (!fb10 || fb10 === body.devotee_mobile_number) throw err;
+        response = await postSponsor({ ...body, devotee_mobile_number: fb10 });
+      }
 
       const ok = response.data?.success === true;
       console.log(`[CommunityApp] seva-sponsor ${ok ? "OK" : "non-success"} for ${bare10} ` +
@@ -222,6 +234,42 @@ class ThirdPartyService {
       return { attempted: true, success: ok, skipped: false, responseBody: JSON.stringify(response.data).slice(0, 500) };
     } catch (error) {
       return this._logAndReturnError("seva-sponsor", holder.phone, error);
+    }
+  }
+
+  // The devotee passes are filed under when the issuer chose no preacher (or the preacher is not a devotee in
+  // the app). COMMUNITY_APP_FALLBACK_DEVOTEE_PHONE overrides; else the preacher with short code
+  // COMMUNITY_APP_FALLBACK_DEVOTEE_CODE (default MKGD).
+  async fallbackDevoteePhone() {
+    if (process.env.COMMUNITY_APP_FALLBACK_DEVOTEE_PHONE) return process.env.COMMUNITY_APP_FALLBACK_DEVOTEE_PHONE;
+    try {
+      const User = require("../models/User");
+      const code = process.env.COMMUNITY_APP_FALLBACK_DEVOTEE_CODE || "MKGD";
+      const u = await User.findOne({ shortCode: code }).select("phone").lean();
+      return u?.phone || undefined;
+    } catch (_) {
+      return undefined;
+    }
+  }
+
+  // Saves the QR already issued here as the person's Prasadam coupon in the app. The app creates an account
+  // for a number it does not know, so they find the QR after they log in.
+  async pushPrasadamCoupon({ holder, event, qrPass }) {
+    const skip = this._checkPrereqs(event);
+    if (skip) return skip;
+    try {
+      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const response = await this._axiosPostThrottled(
+        `${this.baseUrl}/api/v1/user/festivals/prasadam-coupon`,
+        { event_id: event.thirdPartyEventId, user_phone_number: bare10, name: holder.name || "", qrcode: qrPass?.qrId || "" },
+        { headers: { "Content-Type": "application/json", ...COMMON_HEADERS }, timeout: 15000 },
+      );
+      const ok = response.data?.success === true;
+      console.log(`[CommunityApp] prasadam-coupon ${ok ? "OK" : "non-success"} for ${bare10} → event_id ${event.thirdPartyEventId}:`,
+        JSON.stringify(response.data).slice(0, 200));
+      return { attempted: true, success: ok, skipped: false, responseBody: JSON.stringify(response.data).slice(0, 500) };
+    } catch (error) {
+      return this._logAndReturnError("prasadam-coupon", holder.phone, error);
     }
   }
 
