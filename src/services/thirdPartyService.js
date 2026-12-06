@@ -273,6 +273,26 @@ class ThirdPartyService {
     }
   }
 
+  // Takes a revoked pass out of the app, so what the person sees there matches what the scanner accepts.
+  async pushRevoke({ holder, event, qrPass }) {
+    const skip = this._checkPrereqs(event);
+    if (skip) return skip;
+    try {
+      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const response = await this._axiosPostThrottled(
+        `${this.baseUrl}/api/v1/user/festivals/revoke-pass`,
+        { event_id: event.thirdPartyEventId, user_phone_number: bare10, qrcode: qrPass?.qrId || "" },
+        { headers: { "Content-Type": "application/json", ...COMMON_HEADERS }, timeout: 15000 },
+      );
+      const ok = response.data?.success === true;
+      console.log(`[CommunityApp] revoke-pass ${ok ? "OK" : "non-success"} for ${bare10} → ${qrPass?.qrId}:`,
+        JSON.stringify(response.data).slice(0, 200));
+      return { attempted: true, success: ok, skipped: false, responseBody: JSON.stringify(response.data).slice(0, 500) };
+    } catch (error) {
+      return this._logAndReturnError("revoke-pass", holder.phone, error);
+    }
+  }
+
   async pushStoreQrCode({ holder, event, qrPass }) {
     const skip = this._checkPrereqs(event);
     if (skip) return skip;

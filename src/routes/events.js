@@ -157,6 +157,12 @@ router.get(
   holderController.getHolders,
 );
 router.get(
+  "/:eventId/pass-summary",
+  protect,
+  authorize(...HOLDER_READ_ROLES),
+  holderController.passSummary,
+);
+router.get(
   "/:eventId/holders/export",
   protect,
   authorize(...HOLDER_READ_ROLES),

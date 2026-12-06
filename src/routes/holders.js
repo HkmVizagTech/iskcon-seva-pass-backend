@@ -74,6 +74,14 @@ router.post(
   holderController.bulkUpdateCategories,
 );
 
+// Revoke many passes at once (preview with apply=false). super_admin / event_admin only.
+router.post(
+  "/bulk-revoke",
+  protect,
+  authorize("super_admin", "event_admin"),
+  holderController.bulkRevoke,
+);
+
 // Same as above but from an uploaded CSV/XLSX sheet (mimics bulk-issue UX).
 router.post(
   "/bulk-update-category/file",

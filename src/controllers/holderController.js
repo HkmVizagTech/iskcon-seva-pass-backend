@@ -199,6 +199,22 @@ exports.getQRDetails = async (req, res) => {
 /**
  * Revoke a QR pass
  */
+// Tell the app a pass was revoked so it disappears from the person's screen. Runs after the response,
+// one at a time (the app's push is rate limited); a failure never undoes the revoke.
+async function removeFromApp(passes) {
+  for (const qrPass of passes) {
+    try {
+      const [holder, event] = await Promise.all([
+        Holder.findById(qrPass.holderId).lean(),
+        Event.findById(qrPass.eventId).lean(),
+      ]);
+      if (holder && event) await thirdPartyService.pushRevoke({ holder, event, qrPass });
+    } catch (e) {
+      console.error("[ThirdParty] revoke push failed:", e.message);
+    }
+  }
+}
+
 exports.revokeQR = async (req, res) => {
   try {
     const qrPass = await QRPass.findOneAndUpdate(
@@ -210,6 +226,7 @@ exports.revokeQR = async (req, res) => {
     if (!qrPass) {
       return res.status(404).json({ error: "QR pass not found" });
     }
+    removeFromApp([qrPass]);
 
     res.json({
       success: true,
@@ -222,6 +239,78 @@ exports.revokeQR = async (req, res) => {
   } catch (error) {
     console.error("Revoke QR error:", error);
     res.status(500).json({ error: "Failed to revoke QR" });
+  }
+};
+
+// Revoke many passes at once: every ACTIVE pass of an event, narrowed by pass type (catId), A/B/C tier and/or
+// a pasted list of phone numbers. At least the pass type or the phone list is required, so a slip can never
+// revoke a whole event. apply=false only counts (the preview); apply=true revokes and removes them from the app.
+exports.bulkRevoke = async (req, res) => {
+  try {
+    const { eventId, catId, subCategory, phones, apply } = req.body || {};
+    if (!eventId) return res.status(400).json({ error: "Select an event" });
+    const phoneList = Array.isArray(phones)
+      ? [...new Set(phones.map((p) => String(normalisePhone(p) || "")).filter((p) => /^\d{12}$/.test(p)))]
+      : [];
+    if (!catId && phoneList.length === 0) {
+      return res.status(400).json({ error: "Choose a pass type or paste phone numbers, so not everything is revoked by mistake" });
+    }
+    const q = { eventId };
+    if (catId) q.catId = catId;
+    if (subCategory) q.subCategory = String(subCategory).toUpperCase();
+    if (phoneList.length) q.phone = { $in: phoneList };
+
+    const holders = await Holder.find(q).select("_id name phone").lean();
+    const passes = await QRPass.find({ holderId: { $in: holders.map((h) => h._id) }, status: "active" });
+    const byHolder = new Map(holders.map((h) => [String(h._id), h]));
+    const unmatched = phoneList.filter((p) => !holders.some((h) => h.phone === p));
+    const sample = passes.slice(0, 8).map((p) => {
+      const h = byHolder.get(String(p.holderId));
+      return { qrId: p.qrId, name: h?.name, phone: h?.phone };
+    });
+
+    if (!apply) {
+      return res.json({ success: true, applied: false, holders: holders.length, willRevoke: passes.length, notFound: unmatched.length, sample });
+    }
+
+    const ids = passes.map((p) => p._id);
+    const r = await QRPass.updateMany({ _id: { $in: ids }, status: "active" }, { $set: { status: "revoked" } });
+    removeFromApp(passes);
+    res.json({ success: true, applied: true, holders: holders.length, revoked: r.modifiedCount, notFound: unmatched.length });
+  } catch (error) {
+    console.error("Bulk revoke error:", error);
+    res.status(500).json({ error: "Bulk revoke failed" });
+  }
+};
+
+// How many passes of each type (Sponsor, Invitee, Prasadam Coupon...) an event has: active, revoked and scanned.
+exports.passSummary = async (req, res) => {
+  try {
+    const { eventId } = req.params;
+    const mongoose = require("mongoose");
+    const eid = new mongoose.Types.ObjectId(eventId);
+    const types = await HolderType.find({ eventId: eid }).select("name catCode color icon").lean();
+    const rows = await QRPass.aggregate([
+      { $match: { eventId: eid } },
+      { $group: { _id: { cat: "$catId", status: "$status" }, n: { $sum: 1 } } },
+    ]);
+    const byCat = new Map();
+    for (const r of rows) {
+      const k = String(r._id.cat);
+      const o = byCat.get(k) || { active: 0, revoked: 0, other: 0 };
+      if (r._id.status === "active") o.active += r.n;
+      else if (r._id.status === "revoked") o.revoked += r.n;
+      else o.other += r.n;
+      byCat.set(k, o);
+    }
+    const out = types.map((t) => {
+      const o = byCat.get(String(t._id)) || { active: 0, revoked: 0, other: 0 };
+      return { catId: t._id, name: t.name, catCode: t.catCode, color: t.color, icon: t.icon, ...o, total: o.active + o.revoked + o.other };
+    }).filter((t) => t.total > 0);
+    res.json({ success: true, types: out, totals: out.reduce((a, t) => ({ active: a.active + t.active, revoked: a.revoked + t.revoked }), { active: 0, revoked: 0 }) });
+  } catch (error) {
+    console.error("Pass summary error:", error);
+    res.status(500).json({ error: "Failed to load pass summary" });
   }
 };
 
