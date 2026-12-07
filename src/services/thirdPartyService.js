@@ -29,6 +29,13 @@ const COMMON_HEADERS = {
   ...(process.env.THIRD_PARTY_API_KEY ? { "X-API-Key": process.env.THIRD_PARTY_API_KEY } : {}),
 };
 
+// A 10-digit number as the app wants it. A number that already has 10 digits is kept as it is (some start with
+// 91 themselves); only a 12-digit number carrying the 91 country code loses it.
+function bare10Of(phone) {
+  const d = String(phone || "").replace(/\D/g, "");
+  return d.length > 10 ? d.slice(-10) : d;
+}
+
 class ThirdPartyService {
   constructor() {
     this.baseUrl = (process.env.THIRD_PARTY_API_URL || "https://harekrishnavizag.co.in").replace(/\/$/, "");
@@ -105,7 +112,7 @@ class ThirdPartyService {
       form.append("event_start_date", this._toDateTimeStr(event.dateStart));
       form.append("event_end_date", this._toDateTimeStr(event.dateEnd));
 
-      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const bare10 = bare10Of(holder.phone || "");
       form.append("user_phone_number", bare10);
       if (holder.email) form.append("user_email", holder.email);
 
@@ -133,7 +140,7 @@ class ThirdPartyService {
     const thirdPartyEventId = event.thirdPartyEventId;
 
     try {
-      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const bare10 = bare10Of(holder.phone || "");
       // seva_type still needs the machine pass-type value internally —
       // kept as a local lookup, no longer sent as the "category" field.
       const passTypeMap = { SP: "sponsor", DN: "donor", INV: "invitee" };
@@ -162,7 +169,7 @@ class ThirdPartyService {
       // Falls back to the sponsor's own number if no preacher is on record,
       // so the field is never left empty.
       const preacherBare10 = preacherPhone
-        ? String(preacherPhone).replace(/^91/, "").slice(-10)
+        ? bare10Of(preacherPhone)
         : bare10;
 
       // "holder" field carries the pass TYPE (Sponsor / Donor / Patron /
@@ -220,7 +227,7 @@ class ThirdPartyService {
         // person, so it is filed under the fallback devotee instead.
         const refused = err.response?.status === 422 && /temple devotee/i.test(JSON.stringify(err.response?.data || ""));
         const fb = refused ? await this.fallbackDevoteePhone() : undefined;
-        const fb10 = fb ? String(fb).replace(/^91/, "").slice(-10) : "";
+        const fb10 = fb ? bare10Of(fb) : "";
         if (!fb10 || fb10 === body.devotee_mobile_number) throw err;
         response = await postSponsor({ ...body, devotee_mobile_number: fb10 });
       }
@@ -258,7 +265,7 @@ class ThirdPartyService {
     const skip = this._checkPrereqs(event);
     if (skip) return skip;
     try {
-      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const bare10 = bare10Of(holder.phone || "");
       const response = await this._axiosPostThrottled(
         `${this.baseUrl}/api/v1/user/festivals/prasadam-coupon`,
         { event_id: event.thirdPartyEventId, user_phone_number: bare10, name: holder.name || "", qrcode: qrPass?.qrId || "" },
@@ -278,7 +285,7 @@ class ThirdPartyService {
     const skip = this._checkPrereqs(event);
     if (skip) return skip;
     try {
-      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const bare10 = bare10Of(holder.phone || "");
       const response = await this._axiosPostThrottled(
         `${this.baseUrl}/api/v1/user/festivals/revoke-pass`,
         { event_id: event.thirdPartyEventId, user_phone_number: bare10, qrcode: qrPass?.qrId || "" },
@@ -299,7 +306,7 @@ class ThirdPartyService {
     const thirdPartyEventId = event.thirdPartyEventId;
 
     try {
-      const bare10 = String(holder.phone || "").replace(/^91/, "").slice(-10);
+      const bare10 = bare10Of(holder.phone || "");
       // Their API requires an array payload even for a single entry.
       const body = [{
         volunteer_mobile_number: bare10,
@@ -330,7 +337,7 @@ class ThirdPartyService {
 
     try {
       const body = entries.map((e) => ({
-        volunteer_mobile_number: String(e.phone || "").replace(/^91/, "").slice(-10),
+        volunteer_mobile_number: bare10Of(e.phone || ""),
         event_id: thirdPartyEventId,
         qrcode: e.qrId || "",
       }));
